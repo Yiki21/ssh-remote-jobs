@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "remote-jobs": {
+      "command": "remote-jobs-mcp",
+      "type": "stdio",
+      "env_vars": ["XDG_CONFIG_HOME", "SSH_AUTH_SOCK"]
+    }
+  }
+}

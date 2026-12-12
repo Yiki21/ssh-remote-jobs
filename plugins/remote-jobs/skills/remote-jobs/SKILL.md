@@ -1,0 +1,24 @@
+---
+name: remote-jobs
+description: Use the remote-jobs MCP tools to submit and manage remote jobs when the user explicitly opts into remote execution.
+---
+
+# Remote jobs
+
+Use this only when the user explicitly chooses remote execution. Never replace or automatically run a local shell command remotely. The globally installed `remote-jobs-mcp` executable (npm package: `pi-remote-jobs`) must be on `PATH`; do not install it. MCP server name is `remote-jobs`.
+
+Before any operation, confirm the current trusted project has a nearest `.pi/remote.json`. Do not search upward past a nearer `.pi` directory lacking `remote.json` or create/alter configuration. Client approval and sandbox rules apply.
+
+Prefer the structured MCP tools `submit`, `status`, `logs`, `cancel`, `fetch`, and `hosts`. Do not use a shell fallback by default; use one only if the user chooses it.
+
+`remote-jobs approve` is interactive and is for the user to run manually from a trusted project. An agent must never run it or approve on the user's behalf.
+
+Use structured MCP tools as follows:
+
+- `hosts` — inspect configured hosts.
+- `submit` — submit only the user's explicitly requested command. Every submission requires a `request_id` stable for that logical request; a random UUID is recommended. If the outcome is uncertain, repeat the original identical call with the same `request_id` to query/recover its result. Do not create a new request ID to retry the same logical submission. Sync mirrors and deletes remote contents, so only sync paths the user owns.
+- `status` and `logs` — inspect a job and its output.
+- `cancel` — cancel a job only when the user requests it.
+- `fetch` — copy outputs into local paths. Fetch can overwrite local files; inspect destinations and get user direction before risking valuable existing data.
+
+Report the job ID and outcome clearly. Do not infer permission to execute remotely from a request to run a command locally. Do not submit extra commands, sync extra paths, fetch into unrequested paths, or cancel jobs without the user's direction.

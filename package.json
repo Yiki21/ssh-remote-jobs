@@ -1,8 +1,17 @@
 {
   "name": "pi-remote-jobs",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Project-configured remote jobs for Pi over SSH and systemd",
+  "description": "Project-scoped remote jobs over SSH and systemd, with a CLI and Pi extension",
+  "bin": {
+    "remote-jobs": "./cli.mjs",
+    "remote-jobs-mcp": "./mcp.mjs"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test cli.test.mjs mcp.test.mjs"
+  },
   "keywords": [
     "pi-package"
   ],
@@ -12,10 +21,28 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-agent-core": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "typebox": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
   },
   "license": "MIT",
   "author": "Yiki21",
@@ -29,6 +56,12 @@
   },
   "files": [
     "index.ts",
+    "core.ts",
+    "cli.mjs",
+    "mcp.mjs",
+    "project-access.mjs",
+    "submission-journal.mjs",
+    "dist/core.js",
     "selftest.mjs",
     "README.md",
     "LICENSE"
@@ -38,5 +71,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }

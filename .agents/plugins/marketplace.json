@@ -1,0 +1,20 @@
+{
+  "name": "remote-jobs",
+  "owner": {
+    "name": "Yiki21"
+  },
+  "metadata": {
+    "description": "Structured remote job tools for approved projects",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "remote-jobs",
+      "source": "./plugins/remote-jobs",
+      "description": "Submit and manage jobs in approved projects with Remote Jobs MCP tools.",
+      "version": "0.3.0",
+      "strict": true,
+      "skills": ["./skills/remote-jobs"]
+    }
+  ]
+}
