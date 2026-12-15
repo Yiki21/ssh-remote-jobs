@@ -17,7 +17,7 @@ import {
 
 export const projectConfig = (cwd: string) => findProjectConfig(cwd, CONFIG_DIR_NAME);
 
-const DESCRIPTION = `Run commands on a host configured in this project's .pi/remote.json. Commands use the remote project root as cwd, WORK=<root>/.work and TMPDIR=$WORK/tmp. Local file tools stay local.
+const DESCRIPTION = `Run commands on a host configured in this project's .remote-jobs.json (legacy: .pi/remote.json). Commands use the remote project root as cwd, WORK=<root>/.work and TMPDIR=$WORK/tmp. Local file tools stay local.
 	run (default): {cmd, sync?, fetch?, host?, wait_s?}. Sync named project-relative paths before running; sync directories are mirrored with --delete. Configured code_sync paths are also copied. Fetch named paths back on completion. Jobs run as systemd units with no tool-imposed lifetime; a call waits up to 240 seconds by default, 290 max. Use wait with the returned job id to continue.
 	wait: {job, wait_s?}; log: {job, lines?, grep?}; stop: {job} stops the unit, not Docker containers it started; fetch: {paths, host?}; hosts: show configured hosts and available resources.
 	Auto-selects a reachable host and pins it per project and session; explicit host applies only to that call. If the pinned host disappears before a new job starts, another host is selected; rebuild artifacts there. A lost connection after submission is an unknown outcome: inspect the returned job before retrying. Requires Linux hosts with bash, Python, rsync and systemd. Unconfigured projects fail before contacting any host.`;
@@ -129,10 +129,10 @@ export default function (pi: ExtensionAPI) {
       if (!ctx.isProjectTrusted())
         throw new Error("Trust this project before using its remote configuration.");
       const { root, config } = projectConfig(ctx.cwd);
-      let project = projects.get(root);
+      let project = projects.get(config);
       if (!project) {
         project = createProject(root, config);
-        projects.set(root, project);
+        projects.set(config, project);
       }
       const result = await project.execute(params, {
         signal,

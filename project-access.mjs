@@ -16,21 +16,25 @@ export function readProject(cwd, expectedRoot) {
   if (expectedRoot !== undefined && root !== expectedRoot)
     throw new Error("Project boundary changed; restart the MCP server in the intended project. No command was sent.");
   const bytes = readFileSync(config);
+  // Keep legacy approvals and submission fingerprints compatible. A migration
+  // requires fresh approval even when the config bytes are identical.
+  const configHash = digest(bytes);
+  const approvalHash = config === join(root, ".pi/remote.json") ? configHash : digest(`${config}\0${configHash}`);
   const directory = join(dataDirectory(), "approvals");
   return {
-    root, config, configText: bytes.toString("utf8"), configHash: digest(bytes),
+    root, config, configText: bytes.toString("utf8"), configHash, approvalHash,
     location: { directory, file: join(directory, `${digest(root)}.sha256`) },
   };
 }
 
-export function requireApproval({ configHash, location }) {
+export function requireApproval({ approvalHash, location }) {
   let approved;
   try {
     approved = readFileSync(location.file, "utf8").trim();
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  if (approved !== configHash)
+  if (approved !== approvalHash)
     throw new Error("Project configuration is not approved or has changed; no command was sent. Ask the user to review it and run `remote-jobs approve` in their terminal.");
 }
 

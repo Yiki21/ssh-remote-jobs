@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { digest } from "./project-access.mjs";
+import { digest, readProject } from "./project-access.mjs";
 
 const pkg = fileURLToPath(new URL(".", import.meta.url));
 
@@ -15,10 +15,9 @@ function fixture(t) {
   mkdirSync(join(pkg, ".tmp"), { recursive: true });
   const root = mkdtempSync(join(pkg, ".tmp/mcp-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const config = join(root, ".pi/remote.json");
+  const config = join(root, ".remote-jobs.json");
   const userConfig = join(root, "user-config");
   const bin = join(root, "bin");
-  mkdirSync(join(root, ".pi"));
   mkdirSync(bin);
   writeFileSync(config, JSON.stringify({ hosts: [{ name: "fixture", local: true }], unit_prefix: "mcp-fixture" }));
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_CONFIG_HOME: userConfig };
@@ -27,7 +26,7 @@ function fixture(t) {
     // These are isolated fixture approvals. Interactive approval itself is tested by cli.test.mjs.
     const dir = join(userConfig, "remote-jobs/approvals");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${digest(root)}.sha256`), digest(readFileSync(config)));
+    writeFileSync(join(dir, `${digest(root)}.sha256`), readProject(root).approvalHash);
   };
   const connect = async () => {
     const transport = new StdioClientTransport({ command: process.execPath,
@@ -65,6 +64,9 @@ test("MCP exposes six structured tools and requires approval for the bound proje
 
 test("MCP submit recovers after server death and concurrent replay without relaunch", async (t) => {
   const f = fixture(t);
+  mkdirSync(join(f.root, ".pi"));
+  const legacy = join(f.root, ".pi/remote.json");
+  renameSync(f.config, legacy);
   f.approve();
   // Stand-in for systemd across independent real MCP transports. It records a
   // completed job, then blocks before acknowledging launch to simulate a lost response.
@@ -109,5 +111,10 @@ done
   assert.equal(status.log_tail, "build failed");
   assert.match((await call(fresh, "logs", { job: recovered.job, lines: 1 })).text, /build failed/);
   assert.equal((await call(fresh, "fetch", { job: recovered.job, paths: ["report.txt"] })).ok, true);
+  // Changing only the path requires approval, but preserves the submission journal.
+  renameSync(legacy, f.config);
+  assert.match((await call(fresh, "submit", args)).error, /not approved/);
+  f.approve();
+  assert.equal((await call(fresh, "submit", args)).job, recovered.job);
   assert.equal(readFileSync(launches, "utf8"), "launch\n");
 });

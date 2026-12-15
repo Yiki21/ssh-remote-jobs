@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { projectConfig } from "./dist/core.js";
 
 const pkg = fileURLToPath(new URL(".", import.meta.url));
 const cli = resolve(pkg, "cli.mjs");
@@ -14,9 +15,9 @@ const fixture = (t, hosts) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project");
   const bin = join(dir, "bin");
-  const config = join(project, ".pi/remote.json");
+  const config = join(project, ".remote-jobs.json");
   const env = { ...process.env, XDG_CONFIG_HOME: join(dir, "config"), PATH: `${bin}:${process.env.PATH}` };
-  mkdirSync(join(project, ".pi"), { recursive: true });
+  mkdirSync(project);
   mkdirSync(bin);
   writeFileSync(config, JSON.stringify({ hosts: hosts ?? [{ name: "fake" }] }));
   const call = (args, cwd = project) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", cwd, env, timeout: 10_000 });
@@ -54,6 +55,39 @@ test("unapproved, unconfigured, noninteractive approval and invalid inputs do no
   mkdirSync(join(nested, ".pi"), { recursive: true });
   assert.match(f.call(["hosts"], nested).stderr, /not configured/);
   assert.equal(existsSync(contacted), false);
+});
+
+test("nearest config wins without crossing a nested project boundary", (t) => {
+  const f = fixture(t);
+  const nested = join(f.project, "nested");
+  const subdir = join(nested, "src");
+  mkdirSync(subdir, { recursive: true });
+  assert.equal(projectConfig(subdir).config, f.config);
+  writeFileSync(join(nested, ".git"), "gitdir: elsewhere");
+  assert.throws(() => projectConfig(subdir), /not configured/);
+  mkdirSync(join(nested, ".pi"));
+  const legacy = join(nested, ".pi/remote.json");
+  writeFileSync(legacy, "{}");
+  assert.equal(projectConfig(subdir).config, legacy);
+  const primary = join(nested, ".remote-jobs.json");
+  writeFileSync(primary, "invalid");
+  assert.equal(projectConfig(subdir).config, primary);
+});
+
+test("migrating an identical legacy config requires fresh approval", { skip: !scriptAvailable }, (t) => {
+  const f = fixture(t, [{ name: "local", local: true }]);
+  mkdirSync(join(f.project, ".pi"));
+  const legacy = join(f.project, ".pi/remote.json");
+  renameSync(f.config, legacy);
+  const status = () => f.json("status", "local.0123456789");
+  f.approve();
+  assert.equal(status().state, "missing");
+  writeFileSync(f.config, readFileSync(legacy));
+  assert.match(status().error, /not approved/);
+  f.approve();
+  assert.equal(status().state, "missing");
+  rmSync(f.config);
+  assert.match(status().error, /not approved/);
 });
 
 test("config edits invalidate interactive approval before host access", { skip: !scriptAvailable }, (t) => {

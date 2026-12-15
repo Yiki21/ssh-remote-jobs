@@ -1,77 +1,217 @@
-# Remote Jobs
+# SSH Remote Jobs
 
-Submit builds and other long-running tasks over SSH, then use the job ID to check status, read logs, or copy artifacts back. Jobs run under systemd and outlive the client. Pi has a native tool; the Claude Code and Codex plugins start the same local stdio MCP server and expose six structured tools. The CLI also works independently.
+Run builds, tests, and other long jobs on a Linux host over SSH. Jobs run under systemd and keep running if you disconnect or close your agent. Use the job ID to check progress, read logs, or copy results back.
 
-## Try the Claude Code and Codex plugins locally
+**[Configure the remote host](#configure-the-remote-host) first, then choose one integration:**
 
-Use Node.js 22 or later. In a checkout of this version, build and install the CLI and MCP executables once:
+| Your client | Setup | What the agent gets |
+| --- | --- | --- |
+| Claude Code, Codex CLI, or another local MCP client | [MCP server](#mcp-server) | Six tools. Use a plugin **or** register the server directly. |
+| Pi | [Native Pi extension](#native-pi-extension) | One `remote` tool. No MCP server or CLI needed. |
+| Terminal or scripts | [CLI](#cli) | The same job operations without an agent. |
+
+## Configure the remote host
+
+All three integrations read **`.remote-jobs.json` in the project you want to run**. The client runs locally and connects over SSH. You don't install Pi, an MCP server, or this package on the build host.
+
+### 1. Set up SSH on your local machine
+
+You need `ssh` and `rsync` locally. The remote host needs Linux with systemd, Bash, GNU coreutils, `rsync`, and your build tools. The SSH account must be able to write to the remote project directory and start **system** services with `systemd-run` without an interactive prompt. Jobs don't use `systemd-run --user`.
+
+Add an alias to `~/.ssh/config`, substituting your host, account, and key:
+
+```sshconfig
+Host build-server
+    HostName build.example.com
+    User builder
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+Connect once to verify the host key, then check that SSH works without prompting:
+
+```sh
+ssh build-server 'hostname'
+ssh -o BatchMode=yes build-server 'command -v bash rsync systemd-run systemctl'
+```
+
+### 2. Map your local project to a remote directory
+
+Suppose your **local** checkout is `/home/alex/my-project`. Create `/home/alex/my-project/.remote-jobs.json` with these contents:
+
+```json
+{
+  "hosts": [
+    { "name": "build-server", "root": "/data/my-project" }
+  ]
+}
+```
+
+- `name` is the SSH alias above, not `user@host`. Put the user, port, and key in your SSH config.
+- `root` is the **remote** working directory. Use a dedicated path per project. If omitted, it defaults to the local project's absolute path. Both roots must be absolute paths without spaces or shell metacharacters.
+- **No source files are copied by default.** The host can start with an empty writable directory for the first test. For a real build, prepare a checkout there or [sync the required files](#sync-and-fetch).
+
+Only use trusted projects and hosts. Jobs can run arbitrary shell commands with the privileges of the remote system service. Sync and fetch can overwrite files.
+
+### Existing projects and config lookup
+
+Remote Jobs searches upward from the project or working directory. At each level it checks `.remote-jobs.json` first, then the legacy `.pi/remote.json`. The nearest match wins. An invalid file is an error, not a reason to try another config. The search stops at a Git repository boundary (`.git`) or a `.pi` directory, even if neither config exists there. There is no global fallback.
+
+**Migrating from Pi:** existing `.pi/remote.json` files still work. To migrate, move that file to `.remote-jobs.json` at the project root without changing its contents. If both files exist, review them before merging. For MCP and CLI, run `remote-jobs approve` again even if only the path changed. Upgrade older Pi extensions before removing the legacy file.
+
+## MCP server
+
+For local agent harnesses that support stdio MCP, including Claude Code and Codex CLI. The harness starts `remote-jobs-mcp` **locally**, using your SSH configuration. These instructions do not apply to Codex Cloud.
+
+### 1. Install the server and CLI
+
+Use Node.js 22 or later. From a checkout of **this repository**, build and install both executables:
 
 ```sh
 npm install
 mkdir -p .tmp
-npm pack --pack-destination .tmp
-npm install --global ./.tmp/pi-remote-jobs-0.3.0.tgz
+tarball=$(npm pack --silent --pack-destination .tmp)
+npm install --global "./.tmp/$tarball"
+command -v remote-jobs remote-jobs-mcp
 ```
 
-Add the checkout as a marketplace and install the plugin in either or both clients. Substitute its absolute path:
+Make sure both executables are on the client's `PATH`. The `0.2.0` npm package only provides the Pi extension, not these executables.
+
+### 2. Approve your project and check connectivity
+
+Switch back to **your project**, not the Remote Jobs checkout. Run these commands **yourself in an interactive terminal**:
+
+```sh
+cd /home/alex/my-project
+remote-jobs approve
+remote-jobs hosts
+```
+
+Review the displayed path and configuration before typing `approve`. Look for `build-server: up` in the host list. This checks connectivity, not permission to launch a system service.
+
+Approval is tied to the canonical local project root, config path, and exact file contents. Repeat it after moving the project or editing the file. MCP tools cannot approve a project. Your client's own tool permissions still apply.
+
+### 3. Connect your harness
+
+Choose **one** of the following. The plugins register the same server as the manual configuration and also include a skill for the agent.
+
+#### Manual registration (any stdio MCP client)
+
+For clients that use `mcpServers`, add the following to the client's MCP configuration. Replace `/home/alex/my-project` with your **local** project path, not the remote `root` or the package checkout.
+
+```json
+{
+  "mcpServers": {
+    "remote-jobs": {
+      "command": "remote-jobs-mcp",
+      "args": ["--project", "/home/alex/my-project"]
+    }
+  }
+}
+```
+
+For other config formats, use transport `stdio` with the same command and arguments. If the client can't find the executable, use the absolute path printed by `command -v remote-jobs-mcp`.
+
+The server binds to one project at startup. Without `--project`, it uses an absolute `CLAUDE_PROJECT_DIR` if provided, otherwise the server's startup directory. Restart the server when switching projects or if you created the config after startup.
+
+#### Claude Code or Codex CLI plugin
+
+Use the absolute path to the **Remote Jobs repository** as the marketplace. Run only the pair for your client:
 
 ```sh
 # Claude Code
-claude plugin marketplace add /absolute/path/to/pi-remote-jobs
+claude plugin marketplace add /absolute/path/to/ssh-remote-jobs
 claude plugin install remote-jobs@remote-jobs
 
 # Codex CLI
-codex plugin marketplace add /absolute/path/to/pi-remote-jobs
+codex plugin marketplace add /absolute/path/to/ssh-remote-jobs
 codex plugin add remote-jobs@remote-jobs
 ```
 
-Configure the project's hosts as shown below, then run `remote-jobs approve` **yourself in a terminal**. Approval is for the exact `.pi/remote.json` contents and canonical project root (`$XDG_CONFIG_HOME/remote-jobs/approvals`, or `~/.config/remote-jobs/approvals`). Config changes require reapproval. Open a new client session in that project, with `remote-jobs-mcp` on the client's `PATH`. Check `/mcp` and ask the agent to use Remote Jobs explicitly. The plugin starts the server automatically; do not also register it manually. This setup is for local clients, not Codex Cloud.
+Open a new session in **your project** and check `/mcp`. Do not also register the server manually.
+
+### 4. Run a first job
+
+Ask the agent:
+
+> Use Remote Jobs to list hosts, then submit `hostname && pwd` on `build-server`. Check status until it exits and show me the job ID, exit code, and logs. Don't sync or fetch any files.
+
+Expect `rc: 0` and a log containing the remote hostname and `/data/my-project`. If the host is up but launch fails, check the account's systemd permissions and write access to `root`. If only the client fails, check that it has the same `PATH`, `SSH_AUTH_SOCK` (if using an SSH agent), and `XDG_CONFIG_HOME` as your terminal.
 
 ### MCP tools
 
-| Tool | What it does |
+| Tool | Inputs and behavior |
 | --- | --- |
-| `hosts` | Show the approved project's execution hosts and available capacity. |
-| `submit` | Submit `cmd` with a unique `request_id`, optionally `host` and project-relative `sync` paths. Waits for sync and launch, not job completion. |
-| `status` | Check `job`, optionally waiting briefly (`wait_s: 0–15`). Nonzero exits have `rc` and a short `log_tail` when available. No automatic fetch. |
-| `logs` | Read the log tail for `job`. |
-| `cancel` | Stop the job's systemd unit. |
-| `fetch` | Fetch specified `paths` from the completed job's host; can overwrite local files. |
+| `hosts` | No arguments. Lists configured hosts and current capacity. |
+| `submit` | `cmd`, a fresh `request_id` (use a UUID), optional `host` and `sync` paths. Returns after sync and launch, not job completion. |
+| `status` | `job`, optional `wait_s` (0–15). An `exited` job has `rc`; nonzero exits include `log_tail` when available. Does not fetch files. |
+| `logs` | `job`, optional `lines` (1–2000). Reads the end of the log. |
+| `cancel` | `job`. Stops the systemd unit, not Docker containers it started. |
+| `fetch` | `job` and `paths`. Copies selected outputs from the completed job's host. |
 
-If a submit times out or disconnects, **repeat the same `request_id` and arguments**. The server records the request locally before launch and records the assigned job ID before contacting systemd. Replaying a request never starts another job, even in another client process sharing the same user config. If an ID was assigned, check `status`. If a replay remains `pending` after the original server has stopped, no launch was attempted before assignment; the request will not be resumed automatically. Use a new request only after verifying the original isn't still in flight. Keep the local submission journal (`remote-jobs/submissions` in the same user config directory) to retain deduplication.
+**If `submit` times out, repeat the same `request_id` and identical arguments.** If you have a job ID, check `status` instead of submitting again. A replay returns the recorded result or assignment without launching another job.
 
-The server binds to one project, using the Claude project directory when provided, otherwise its startup directory. For a manual registration in another MCP client, launch `remote-jobs-mcp --project /absolute/path/to/project` over stdio. Project approval allows commands to run with your local SSH credentials; it is separate from client tool approvals. Only approve projects and hosts you trust.
+The server records the request locally before assigning a job ID and saves that ID before contacting systemd. A `pending` replay means there's no recorded job ID yet. If the original server stopped before assignment, the job won't resume automatically. Only use a new ID after verifying the original request is no longer in flight. Keep the `submissions` journal to retain deduplication across clients. It sits alongside `approvals` under `$XDG_CONFIG_HOME/remote-jobs` (default `~/.config/remote-jobs`).
 
-### Terminal CLI
+## Native Pi extension
 
-For manual use or debugging:
+After [configuring the remote host](#configure-the-remote-host), install the extension from a checkout of this version:
+
+```sh
+pi install /absolute/path/to/ssh-remote-jobs
+```
+
+The npm package is still named `pi-remote-jobs`. Version `0.2.0` (`pi install npm:pi-remote-jobs@0.2.0`) requires the legacy `.pi/remote.json` path.
+
+Open Pi in your project and trust the project after reviewing its configuration. Run `/reload` in an existing session. Pi uses its own project trust check, **not** `remote-jobs approve`. Local file tools stay local.
+
+Ask Pi to list hosts and run `hostname && pwd` with `remote`. These are agent tool calls, not shell commands:
+
+```js
+remote({action: "hosts"})
+remote({host: "build-server", cmd: "hostname && pwd"})
+```
+
+For a longer job, Pi can sync inputs and fetch results in the same call. This example assumes `scripts/check.sh` and `src/component` exist locally:
+
+```js
+remote({cmd: 'bash scripts/check.sh > "$WORK/report.txt"', sync: ["scripts/check.sh", "src/component"], fetch: [".work/report.txt"]})
+```
+
+A call waits 240 seconds by default (290 maximum). The job itself has no tool-imposed time limit. If it is still running or the submission outcome is unknown, use the returned job ID rather than resubmitting:
+
+```js
+remote({action: "wait", job: "build-server.0123456789"})
+remote({action: "log", job: "build-server.0123456789", lines: 100})
+```
+
+Pi pins an automatically selected host per project and session. An explicit `host` affects only that call. If the pinned host disappears, Pi selects another for new work. Host config changes take effect without a reload.
+
+## CLI
+
+Follow the MCP [installation](#1-install-the-server-and-cli) and [approval](#2-approve-your-project-and-check-connectivity) steps. No MCP client is required.
 
 ```sh
 remote-jobs hosts
-remote-jobs submit --sync src/component -- 'mkdir -p "$WORK/reports"; bash scripts/check.sh > "$WORK/reports/check.txt"'
+remote-jobs submit --host build-server -- 'hostname | tee "$WORK/hostname.txt"'
+# Replace this example ID with the one printed by submit.
 remote-jobs --json status build-server.0123456789
 remote-jobs logs build-server.0123456789 --lines 80
-remote-jobs fetch build-server.0123456789 .work/reports/check.txt
+# After the job exits:
+remote-jobs fetch build-server.0123456789 .work/hostname.txt
 # To stop a running job: remote-jobs cancel build-server.0123456789
 ```
 
-`submit` waits for host selection, optional sync, and launch, **not** for the job to finish. It writes the assigned job ID to stderr before launching. If the terminal call is interrupted or reports an unknown outcome, check that ID before retrying. Subsequent commands work in a fresh process or another client in the same project. `--json` puts the result on stdout; for `status`, an `exited` result includes the job's own `rc` (different from the CLI exit code). Use a unique output path for each job if jobs run concurrently: `fetch JOB PATH...` chooses the host using the job ID but reads from the shared remote project directory.
+`submit` prints the job ID to stderr before launch and returns without waiting for completion. If interrupted, check that ID before retrying. `--json` writes the result to stdout. For `status`, the job's `rc` is distinct from the CLI exit code.
 
-## Pi native plugin
+## Sync and fetch
 
-Install once for your Pi user:
+Commands run in the remote `root` with `WORK=<root>/.work`, `TMPDIR=$WORK/tmp`, and a predefined `PATH`. Paths for transfers are relative to the project root, so a file written to `$WORK/report.txt` is fetched as `.work/report.txt`.
 
-```sh
-pi install npm:pi-remote-jobs
-```
+- **Per-job inputs:** use `sync: ["src/component"]` in MCP or Pi, or `--sync src/component` in the CLI. Directories are mirrored with `rsync --delete`: remote-only files inside them can be deleted. Only sync paths you own.
+- **Shared inputs:** add `code_sync` to `.remote-jobs.json` for files used across jobs. Unlike per-job `sync`, this does not delete remote-only files. A running engine refreshes these paths at most once per minute per host.
+- **Outputs:** `fetch` can overwrite local files. A job ID identifies the host, not a snapshot of its filesystem. Use unique output paths for concurrent jobs sharing a remote root.
 
-Run `/reload` in existing Pi sessions. New sessions load it automatically. The package registers one tool, `remote`.
-File tools remain local. Linux execution hosts need SSH key authentication, bash, rsync, GNU coreutils and systemd.
-The SSH user must be allowed to create system services. The plugin does not install software or alter sshd.
-
-## Configure a project
-
-Create `.pi/remote.json` in a trusted project:
+For example, to keep a local `scripts/` directory available on the build host:
 
 ```json
 {
@@ -82,51 +222,24 @@ Create `.pi/remote.json` in a trusted project:
 }
 ```
 
-Host names are aliases in `~/.ssh/config`. `root` defaults to the local project root, so use distinct remote roots
-for distinct projects. `local: true` runs on the Pi machine and always uses the local project root.
-`reserve_gb` subtracts from available memory when selecting a host. `drain: true` excludes a host from new automatic
-placements. CPU affinity defaults to all host CPUs; set `cpus` for reserved cores.
+Remember to reapprove changes for MCP and the CLI.
 
-The optional `placement` object tunes host selection: `gb_per_core` (default 2) converts free memory into
-core-equivalents. A host ranks after every healthy host when its free memory after `reserve_gb` is below
-`min_free_gb` (default 4), when free space under the project root or Docker's data root is below `min_disk_gb`
-(default 50), or when its IO stall (`/proc/pressure/io` "full avg60", percent) exceeds `max_io_pressure` (default 20).
+## Host selection and optional settings
 
-The nearest parent `.pi` directory defines the project boundary. A nested project without `remote.json` fails
-without contacting a host. Configuration is read on every call; adding or draining hosts needs no Pi reload
-(but the CLI requires reapproval). There is no global server fallback. Environment variables do not override project selection.
+Add more entries to `hosts` with unique SSH aliases. Without an explicit host or a Pi session pin, Remote Jobs ranks reachable, non-drained hosts by available capacity. `hosts` shows load, idle cores, IO and memory stalls, free disk, and the score.
 
-The optional `env` object adds non-secret environment variables to jobs. Never put credentials there.
-`unit_prefix` normally derives from the local project root; leave it unchanged while jobs are running.
-The default job environment includes `WORK=<remote-root>/.work`, `TMPDIR=$WORK/tmp` and a tool PATH.
-Remote root paths currently must be absolute and contain no spaces or shell metacharacters.
+| Host field | Effect |
+| --- | --- |
+| `cpus` | Restrict jobs to a CPU set such as `"0-11"`. Defaults to all CPUs. |
+| `reserve_gb` | Subtract this much memory from available capacity when ranking hosts. |
+| `drain: true` | Exclude the host from new automatic placements. |
+| `local: true` | Run on the client machine using the local project root. Still requires systemd. |
 
-## Pi agent usage
+The optional top-level `placement` object tunes ranking. Capacity is the smaller of available CPU cores and free memory divided by `gb_per_core` (default 2), adjusted for run queue load and IO and memory stalls. Ties favor more free memory, then fewer running jobs.
 
-```js
-remote({cmd: "python3 scripts/check.py", sync: ["src/component"], fetch: [".work/report.json"]})
-remote({action: "wait", job: "build-server.0123456789"})
-remote({action: "log", job: "build-server.0123456789", lines: 100})
-remote({action: "hosts"})
-```
+Hosts rank behind healthy hosts if free memory after reserves falls below `min_free_gb` (4), free space under the project or Docker data root falls below `min_disk_gb` (50), or IO pressure exceeds `max_io_pressure` (20%, PSI full avg60). These are preferences, not hard limits.
 
-The tool chooses a reachable host with the most spare capacity, then pins it per project and session. Capacity is
-the smaller of free cores and free memory / `gb_per_core`, multiplied by the share of time the host is not fully
-stalled on IO or memory (PSI "full avg60" of `/proc/pressure/io` and `/proc/pressure/memory`). Free cores are the
-idle cores of the allowed `cpus` set (iowait is not idle), sampled from `/proc/stat` over one second, minus the share
-of any run queue beyond the host's cores (1-minute load average above `nproc`). Ties go to more free memory, then
-fewer running jobs. `remote({action: "hosts"})` shows load, idle cores, IO and memory stall, disk and the score.
-An explicit `host` affects only that call. A disappeared pinned host is replaced for new submissions.
-Jobs keep running after a connection drops or Pi exits. A call waits up to 290 seconds; the job has no tool-imposed
-time limit. Resume with `wait`. An unknown submission outcome returns its job id; inspect it before resubmitting.
-
-Paths in `sync` and `fetch` are relative to the local project root. Sync directories are mirrored with `--delete`;
-fetch overwrites matching local files. Only name paths you own. Configured code directories are refreshed at most
-once per minute. Nothing is synced by default. Use `stop` only for your own jobs; Docker containers started by the
-job must be removed separately.
-
-Host preparation and project-specific build rules belong to the project's own scripts and docs.
-This package does not change subagent concurrency or model caching.
+The top-level `env` object sets non-secret job environment variables. Never put credentials there. `unit_prefix` defaults to a value derived from the local project root. Leave it unchanged while jobs are running.
 
 ## Verification
 
@@ -138,5 +251,4 @@ Run the isolated configuration checks with Pi's installed loader:
 node selftest.mjs /absolute/path/to/pi-coding-agent
 ```
 
-These checks make no model requests and send no SSH commands. Execution and file transfer were also exercised
-against a configured Linux build host and from a real background subagent.
+These checks make no model requests and send no SSH commands.

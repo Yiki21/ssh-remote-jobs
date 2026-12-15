@@ -36,9 +36,9 @@ function context() {
   if (bindingError) throw bindingError;
   const access = readProject(startupDirectory, boundRoot);
   requireApproval(access);
-  if (engineHash !== access.configHash) {
+  if (engineHash !== access.approvalHash) {
     engine = projectEngine(access);
-    engineHash = access.configHash;
+    engineHash = access.approvalHash;
   }
   return { access, engine };
 }

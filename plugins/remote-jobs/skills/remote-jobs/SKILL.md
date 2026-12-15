@@ -7,7 +7,7 @@ description: Use the remote-jobs MCP tools to submit and manage remote jobs when
 
 Use this only when the user explicitly chooses remote execution. Never replace or automatically run a local shell command remotely. The globally installed `remote-jobs-mcp` executable (npm package: `pi-remote-jobs`) must be on `PATH`; do not install it. MCP server name is `remote-jobs`.
 
-Before any operation, confirm the current trusted project has a nearest `.pi/remote.json`. Do not search upward past a nearer `.pi` directory lacking `remote.json` or create/alter configuration. Client approval and sandbox rules apply.
+Before any operation, confirm the trusted project has a configuration. At each level check `.remote-jobs.json` first, then legacy `.pi/remote.json`. Stop at the first match or `.git` or `.pi` boundary. Never create or alter configuration. Client approval and sandbox rules apply.
 
 Prefer the structured MCP tools `submit`, `status`, `logs`, `cancel`, `fetch`, and `hosts`. Do not use a shell fallback by default; use one only if the user chooses it.
 

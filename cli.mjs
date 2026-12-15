@@ -57,7 +57,7 @@ function parse(argv) {
   }
 }
 
-async function approve({ root, config, configText, configHash, location }) {
+async function approve({ root, config, configText, approvalHash, location }) {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw new Error("Run `remote-jobs approve` yourself in an interactive terminal.");
   // Escape control characters so a repository config cannot alter the approval prompt.
@@ -77,7 +77,7 @@ async function approve({ root, config, configText, configHash, location }) {
   const staging = mkdtempSync(join(location.directory, ".approve-"));
   try {
     const draft = join(staging, "digest");
-    writeFileSync(draft, `${configHash}\n`, { mode: 0o600 });
+    writeFileSync(draft, `${approvalHash}\n`, { mode: 0o600 });
     renameSync(draft, location.file);
   } finally {
     rmSync(staging, { recursive: true, force: true });

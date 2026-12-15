@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "Submit and manage remote jobs with the remote-jobs MCP tools.",
   "author": { "name": "Yiki21" },
-  "repository": "https://github.com/Yiki21/pi-remote-jobs",
+  "repository": "https://github.com/Yiki21/ssh-remote-jobs",
   "license": "MIT",
   "skills": "./skills/"
 }

@@ -33,7 +33,7 @@ try {
     mkdirSync(resolve(base, p, ".pi"), { recursive: true });
   for (const p of ["a", "b"])
     writeFileSync(
-      resolve(base, p, ".pi/remote.json"),
+      resolve(base, p, p === "a" ? ".pi/remote.json" : ".remote-jobs.json"),
       JSON.stringify({ hosts: [{ name: p, local: true }] }),
     );
   await assert.rejects(
@@ -65,9 +65,9 @@ try {
     call("b", { action: "wait", job: "a.0123456789" }),
     /no longer in/,
   );
-  // Re-reading config lets a host be removed without reloading the extension.
+  // A running session must switch from legacy to shared config without a reload.
   writeFileSync(
-    resolve(base, "a/.pi/remote.json"),
+    resolve(base, "a/.remote-jobs.json"),
     JSON.stringify({ hosts: [{ name: "replacement", local: true }] }),
   );
   assert.match(

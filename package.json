@@ -2,7 +2,7 @@
   "name": "pi-remote-jobs",
   "version": "0.3.0",
   "type": "module",
-  "description": "Project-scoped remote jobs over SSH and systemd, with a CLI and Pi extension",
+  "description": "Project-scoped remote jobs over SSH and systemd, with an MCP server, CLI, and Pi extension",
   "bin": {
     "remote-jobs": "./cli.mjs",
     "remote-jobs-mcp": "./mcp.mjs"
@@ -48,11 +48,11 @@
   "author": "Yiki21",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Yiki21/pi-remote-jobs.git"
+    "url": "git+https://github.com/Yiki21/ssh-remote-jobs.git"
   },
-  "homepage": "https://github.com/Yiki21/pi-remote-jobs#readme",
+  "homepage": "https://github.com/Yiki21/ssh-remote-jobs#readme",
   "bugs": {
-    "url": "https://github.com/Yiki21/pi-remote-jobs/issues"
+    "url": "https://github.com/Yiki21/ssh-remote-jobs/issues"
   },
   "files": [
     "index.ts",

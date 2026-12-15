@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, normalize, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, normalize, resolve } from "node:path";
 export interface Details {
   action: string;
   host?: string;
@@ -61,23 +61,21 @@ function truncateTail(content: string, limits: { maxBytes: number; maxLines: num
   return { content: kept.reverse().join("\n"), outputLines: kept.length, truncated: true };
 }
 
-/** Find the nearest configured project. Stop at a nested .pi boundary, even without remote.json. */
+/** Prefer the shared config at each level, without crossing a nested project boundary. */
 export function projectConfig(cwd: string, configDir = ".pi"): { root: string; config: string } {
+  // A broken symlink or inaccessible config must not silently select another project's hosts.
+  const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
   let root = realpathSync(cwd);
   for (;;) {
-    const dir = `${root}/${configDir}`;
-    if (existsSync(dir)) {
-      const config = `${dir}/remote.json`;
-      if (!existsSync(config))
-        throw new Error(
-          `Remote is not configured for ${root}. Create ${config}; no command was sent.`,
-        );
-      return { root, config };
-    }
+    const config = join(root, ".remote-jobs.json");
+    if (present(config)) return { root, config };
+    const dir = join(root, configDir);
+    const legacy = join(dir, "remote.json");
+    if (present(legacy)) return { root, config: legacy };
     const parent = dirname(root);
-    if (parent === root)
+    if (present(dir) || present(join(root, ".git")) || parent === root)
       throw new Error(
-        `Remote is not configured for ${cwd}. Create ${configDir}/remote.json in this project; no command was sent.`,
+        `Remote is not configured for ${cwd}. Create .remote-jobs.json in this project; no command was sent.`,
       );
     root = parent;
   }
