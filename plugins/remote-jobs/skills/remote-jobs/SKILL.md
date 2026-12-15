@@ -5,13 +5,13 @@ description: Use the remote-jobs MCP tools to submit and manage remote jobs when
 
 # Remote jobs
 
-Use this only when the user explicitly chooses remote execution. Never replace or automatically run a local shell command remotely. The globally installed `remote-jobs-mcp` executable (npm package: `pi-remote-jobs`) must be on `PATH`; do not install it. MCP server name is `remote-jobs`.
+Use this only when the user explicitly chooses remote execution. Never replace or automatically run a local shell command remotely. The plugin launches `npx -y ssh-remote-jobs` automatically; do not install or launch another server. MCP server name is `remote-jobs`.
 
 Before any operation, confirm the trusted project has a configuration. At each level check `.remote-jobs.json` first, then legacy `.pi/remote.json`. Stop at the first match or `.git` or `.pi` boundary. Never create or alter configuration. Client approval and sandbox rules apply.
 
 Prefer the structured MCP tools `submit`, `status`, `logs`, `cancel`, `fetch`, and `hosts`. Do not use a shell fallback by default; use one only if the user chooses it.
 
-`remote-jobs approve` is interactive and is for the user to run manually from a trusted project. An agent must never run it or approve on the user's behalf.
+`npx ssh-remote-jobs init` or `npx ssh-remote-jobs approve` is interactive and is for the user to run manually from a trusted project. An agent must never run it or approve on the user's behalf.
 
 Use structured MCP tools as follows:
 

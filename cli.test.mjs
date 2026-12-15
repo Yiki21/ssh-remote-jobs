@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { projectConfig } from "./dist/core.js";
 
 const pkg = fileURLToPath(new URL(".", import.meta.url));
-const cli = resolve(pkg, "cli.mjs");
+const cli = resolve(pkg, "ssh-remote-jobs.mjs");
 const fixture = (t, hosts) => {
   mkdirSync(join(pkg, ".tmp"), { recursive: true });
   const dir = mkdtempSync(join(pkg, ".tmp/cli-"));
@@ -27,19 +27,53 @@ const fixture = (t, hosts) => {
     return { ...JSON.parse(r.stdout), code: r.status, stderr: r.stderr };
   };
   const fake = (name, src) => writeFileSync(join(bin, name), src, { mode: 0o755 });
-  const approve = () => {
+  const interactive = (command, input) => {
     const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
-    const r = spawnSync("script", ["-qec", `${quote(process.execPath)} ${quote(cli)} approve`, "/dev/null"], {
-      encoding: "utf8", cwd: project, env, input: "approve\n", timeout: 10_000,
+    return spawnSync("script", ["-qec", `${quote(process.execPath)} ${quote(cli)} ${command}`, "/dev/null"], {
+      encoding: "utf8", cwd: project, env, input, timeout: 10_000,
     });
+  };
+  const approve = () => {
+    const r = interactive("approve", "approve\n");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /Approved/);
   };
-  return { dir, project, config, env, call, json, fake, approve };
+  return { dir, project, config, env, call, json, fake, approve, interactive };
 };
 
 const scriptAvailable = spawnSync("script", ["--version"], { encoding: "utf8" }).stdout?.includes("util-linux");
 const rsyncAvailable = spawnSync("rsync", ["--version"]).status === 0;
+
+test("init validates before SSH, never clobbers config and only approves explicitly", { skip: !scriptAvailable }, (t) => {
+  const f = fixture(t);
+  const marker = join(f.dir, "contacted");
+  f.fake("ssh", `#!/bin/bash\ntouch '${marker}'\nexit 1\n`);
+  const init = (input) => f.interactive("init", input);
+  const input = "build-server\n/data/project\n0-3\n";
+  assert.match(init(input).stdout, /already exists/);
+  assert.equal(JSON.parse(readFileSync(f.config)).hosts[0].name, "fake");
+  rmSync(f.config);
+  assert.match(f.call(["init"]).stderr, /interactive terminal/);
+  assert.match(init("-bad\n/data/project\n\ny\n").stdout, /bad host name/);
+  assert.equal(existsSync(marker), false);
+  assert.match(init(input + "y\n").stdout, /check failed/);
+  assert.equal(existsSync(marker), true);
+  assert.equal(existsSync(f.config), false);
+  rmSync(marker);
+  assert.match(init(input + "\n\n").stdout, /without approval/);
+  assert.deepEqual(JSON.parse(readFileSync(f.config)), { hosts: [{ name: "build-server", root: "/data/project", cpus: "0-3" }] });
+  assert.match(f.json("hosts").error, /not approved/);
+  assert.equal(existsSync(marker), false);
+  mkdirSync(join(f.project, ".pi"));
+  const legacy = join(f.project, ".pi/remote.json");
+  renameSync(f.config, legacy);
+  assert.match(init(input).stdout, /already exists/);
+  rmSync(legacy);
+  f.fake("ssh", "#!/bin/bash\nexit 0\n");
+  assert.match(init("build-server\n\n\ny\napprove\n").stdout, /Approved/);
+  assert.deepEqual(JSON.parse(readFileSync(f.config)), { hosts: [{ name: "build-server", root: f.project }] });
+  assert.equal(f.json("hosts").ok, true);
+});
 
 test("unapproved, unconfigured, noninteractive approval and invalid inputs do not touch a host", (t) => {
   const f = fixture(t);

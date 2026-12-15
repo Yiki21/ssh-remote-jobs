@@ -1,9 +1,10 @@
 {
-  "name": "pi-remote-jobs",
+  "name": "ssh-remote-jobs",
   "version": "0.3.0",
   "type": "module",
   "description": "Project-scoped remote jobs over SSH and systemd, with an MCP server, CLI, and Pi extension",
   "bin": {
+    "ssh-remote-jobs": "./ssh-remote-jobs.mjs",
     "remote-jobs": "./cli.mjs",
     "remote-jobs-mcp": "./mcp.mjs"
   },
@@ -13,6 +14,9 @@
     "test": "npm run build && node --test cli.test.mjs mcp.test.mjs"
   },
   "keywords": [
+    "mcp",
+    "ssh",
+    "systemd",
     "pi-package"
   ],
   "pi": {
@@ -57,6 +61,7 @@
   "files": [
     "index.ts",
     "core.ts",
+    "ssh-remote-jobs.mjs",
     "cli.mjs",
     "mcp.mjs",
     "project-access.mjs",

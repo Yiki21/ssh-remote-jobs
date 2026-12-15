@@ -2,13 +2,34 @@
 
 Run builds, tests, and other long jobs on a Linux host over SSH. Jobs run under systemd and keep running if you disconnect or close your agent. Use the job ID to check progress, read logs, or copy results back.
 
-**[Configure the remote host](#configure-the-remote-host) first, then choose one integration:**
+## Quick start
 
-| Your client | Setup | What the agent gets |
-| --- | --- | --- |
-| Claude Code, Codex CLI, or another local MCP client | [MCP server](#mcp-server) | Six tools. Use a plugin **or** register the server directly. |
-| Pi | [Native Pi extension](#native-pi-extension) | One `remote` tool. No MCP server or CLI needed. |
-| Terminal or scripts | [CLI](#cli) | The same job operations without an agent. |
+You'll need Node.js 22+, `ssh`, `rsync`, and a [Linux build host](#configure-the-remote-host) you can reach by SSH. No repository clone or global npm install is required.
+
+**1. From your local project root**, run this yourself in a terminal:
+
+```sh
+npx ssh-remote-jobs init
+```
+
+Enter the SSH alias (for example `build-server`), remote working directory, and optional CPU set. The optional SSH check verifies that the remote tools are on `PATH`; it doesn't launch a job. Review the generated `.remote-jobs.json` and type `approve` for MCP or CLI. Pi users can press Enter to skip approval. Already have a config? `init` won't overwrite it. Use `npx ssh-remote-jobs approve` for MCP or CLI instead.
+
+**2. Choose one integration:**
+
+```sh
+# Claude Code
+claude mcp add remote-jobs -- npx -y ssh-remote-jobs
+
+# Codex CLI
+codex mcp add remote-jobs -- npx -y ssh-remote-jobs
+
+# Pi (native extension, no MCP needed)
+pi install npm:ssh-remote-jobs
+```
+
+For other clients, see [stdio MCP configuration](#mcp-server). For scripts, use the [CLI](#cli). To pin a release, replace `ssh-remote-jobs` in the `npx` command with `ssh-remote-jobs@0.3.0`.
+
+**3. Open a new session in the project** and ask: “Use Remote Jobs to list hosts, run `hostname && pwd` on `build-server`, and show me the output.” Substitute your own alias. No source files are copied by default.
 
 ## Configure the remote host
 
@@ -36,7 +57,7 @@ ssh -o BatchMode=yes build-server 'command -v bash rsync systemd-run systemctl'
 
 ### 2. Map your local project to a remote directory
 
-Suppose your **local** checkout is `/home/alex/my-project`. Create `/home/alex/my-project/.remote-jobs.json` with these contents:
+Use `npx ssh-remote-jobs init`, or write the configuration manually. For a **local** checkout at `/home/alex/my-project`, create `/home/alex/my-project/.remote-jobs.json` with these contents:
 
 ```json
 {
@@ -56,64 +77,41 @@ Only use trusted projects and hosts. Jobs can run arbitrary shell commands with 
 
 Remote Jobs searches upward from the project or working directory. At each level it checks `.remote-jobs.json` first, then the legacy `.pi/remote.json`. The nearest match wins. An invalid file is an error, not a reason to try another config. The search stops at a Git repository boundary (`.git`) or a `.pi` directory, even if neither config exists there. There is no global fallback.
 
-**Migrating from Pi:** existing `.pi/remote.json` files still work. To migrate, move that file to `.remote-jobs.json` at the project root without changing its contents. If both files exist, review them before merging. For MCP and CLI, run `remote-jobs approve` again even if only the path changed. Upgrade older Pi extensions before removing the legacy file.
+**Migrating from Pi:** existing `.pi/remote.json` files still work. To migrate, move that file to `.remote-jobs.json` at the project root without changing its contents. If both files exist, review them before merging. For MCP and CLI, run `npx ssh-remote-jobs approve` again even if only the path changed. Upgrade older Pi extensions before removing the legacy file.
 
 ## MCP server
 
-For local agent harnesses that support stdio MCP, including Claude Code and Codex CLI. The harness starts `remote-jobs-mcp` **locally**, using your SSH configuration. These instructions do not apply to Codex Cloud.
-
-### 1. Install the server and CLI
-
-Use Node.js 22 or later. From a checkout of **this repository**, build and install both executables:
-
-```sh
-npm install
-mkdir -p .tmp
-tarball=$(npm pack --silent --pack-destination .tmp)
-npm install --global "./.tmp/$tarball"
-command -v remote-jobs remote-jobs-mcp
-```
-
-Make sure both executables are on the client's `PATH`. The `0.2.0` npm package only provides the Pi extension, not these executables.
-
-### 2. Approve your project and check connectivity
-
-Switch back to **your project**, not the Remote Jobs checkout. Run these commands **yourself in an interactive terminal**:
-
-```sh
-cd /home/alex/my-project
-remote-jobs approve
-remote-jobs hosts
-```
-
-Review the displayed path and configuration before typing `approve`. Look for `build-server: up` in the host list. This checks connectivity, not permission to launch a system service.
-
-Approval is tied to the canonical local project root, config path, and exact file contents. Repeat it after moving the project or editing the file. MCP tools cannot approve a project. Your client's own tool permissions still apply.
-
-### 3. Connect your harness
-
-Choose **one** of the following. The plugins register the same server as the manual configuration and also include a skill for the agent.
-
-#### Manual registration (any stdio MCP client)
-
-For clients that use `mcpServers`, add the following to the client's MCP configuration. Replace `/home/alex/my-project` with your **local** project path, not the remote `root` or the package checkout.
+With no arguments, `npx -y ssh-remote-jobs` starts a **local stdio server**. Use the [quick start](#quick-start) commands for Claude Code or Codex CLI, or add this to a client that uses `mcpServers`:
 
 ```json
 {
   "mcpServers": {
     "remote-jobs": {
-      "command": "remote-jobs-mcp",
-      "args": ["--project", "/home/alex/my-project"]
+      "command": "npx",
+      "args": ["-y", "ssh-remote-jobs"]
     }
   }
 }
 ```
 
-For other config formats, use transport `stdio` with the same command and arguments. If the client can't find the executable, use the absolute path printed by `command -v remote-jobs-mcp`.
+Start the client in the intended project. If it launches servers elsewhere, set `args` to `["-y", "ssh-remote-jobs", "--project", "/home/alex/my-project"]`. Use the absolute **local** project directory, not the remote `root`. Only use a fixed path in a registration dedicated to that project. These instructions are for local clients, not Codex Cloud.
 
 The server binds to one project at startup. Without `--project`, it uses an absolute `CLAUDE_PROJECT_DIR` if provided, otherwise the server's startup directory. Restart the server when switching projects or if you created the config after startup.
 
-#### Claude Code or Codex CLI plugin
+### Approval and connectivity
+
+After editing the config or moving a project, run these commands yourself from the local project root:
+
+```sh
+npx ssh-remote-jobs approve
+npx ssh-remote-jobs hosts
+```
+
+Review the configuration before typing `approve`. Approval is tied to the canonical project root, config path, and exact file contents. MCP tools cannot approve a project. Client permissions still apply. Look for `build-server: up` in the host list.
+
+### Optional Claude Code or Codex CLI plugin
+
+The plugins add an agent skill and start the same server via `npx`. Install a plugin **instead of** direct MCP registration, not alongside it.
 
 Use the absolute path to the **Remote Jobs repository** as the marketplace. Run only the pair for your client:
 
@@ -129,7 +127,7 @@ codex plugin add remote-jobs@remote-jobs
 
 Open a new session in **your project** and check `/mcp`. Do not also register the server manually.
 
-### 4. Run a first job
+### Verify a job
 
 Ask the agent:
 
@@ -154,15 +152,15 @@ The server records the request locally before assigning a job ID and saves that 
 
 ## Native Pi extension
 
-After [configuring the remote host](#configure-the-remote-host), install the extension from a checkout of this version:
+Install the native extension once:
 
 ```sh
-pi install /absolute/path/to/ssh-remote-jobs
+pi install npm:ssh-remote-jobs
 ```
 
-The npm package is still named `pi-remote-jobs`. Version `0.2.0` (`pi install npm:pi-remote-jobs@0.2.0`) requires the legacy `.pi/remote.json` path.
+If migrating from `pi-remote-jobs`, remove the old extension first (`pi remove npm:pi-remote-jobs`) so only one package registers `remote`. The old npm package remains available for legacy setups.
 
-Open Pi in your project and trust the project after reviewing its configuration. Run `/reload` in an existing session. Pi uses its own project trust check, **not** `remote-jobs approve`. Local file tools stay local.
+Open Pi in your project and trust the project after reviewing its configuration. Run `/reload` in an existing session. Pi uses its own project trust check, **not** `npx ssh-remote-jobs approve`. Local file tools stay local.
 
 Ask Pi to list hosts and run `hostname && pwd` with `remote`. These are agent tool calls, not shell commands:
 
@@ -188,7 +186,13 @@ Pi pins an automatically selected host per project and session. An explicit `hos
 
 ## CLI
 
-Follow the MCP [installation](#1-install-the-server-and-cli) and [approval](#2-approve-your-project-and-check-connectivity) steps. No MCP client is required.
+Use `npx ssh-remote-jobs hosts` or substitute any command below after `npx ssh-remote-jobs`. For frequent use, install globally:
+
+```sh
+npm install -g ssh-remote-jobs
+```
+
+This also provides `remote-jobs-mcp` for clients that don't use `npx`. Run `remote-jobs init` or [approve an existing config](#approval-and-connectivity) first. No MCP client is required.
 
 ```sh
 remote-jobs hosts

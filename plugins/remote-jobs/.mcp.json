@@ -1,7 +1,8 @@
 {
   "mcpServers": {
     "remote-jobs": {
-      "command": "remote-jobs-mcp",
+      "command": "npx",
+      "args": ["-y", "ssh-remote-jobs"],
       "type": "stdio",
       "env_vars": ["XDG_CONFIG_HOME", "SSH_AUTH_SOCK"]
     }

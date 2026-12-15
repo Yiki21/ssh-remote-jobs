@@ -28,9 +28,9 @@ function fixture(t) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${digest(root)}.sha256`), readProject(root).approvalHash);
   };
-  const connect = async () => {
+  const connect = async (explicit = true) => {
     const transport = new StdioClientTransport({ command: process.execPath,
-      args: [join(pkg, "mcp.mjs"), "--project", root], cwd: pkg, env });
+      args: [join(pkg, "ssh-remote-jobs.mjs"), ...(explicit ? ["--project", root] : [])], cwd: explicit ? pkg : root, env });
     const client = new Client({ name: "remote-jobs-test", version: "0.1.0" });
     t.after(() => client.close());
     await client.connect(transport);
@@ -49,7 +49,7 @@ const call = async (client, name, args = {}) => {
 
 test("MCP exposes six structured tools and requires approval for the bound project", async (t) => {
   const f = fixture(t);
-  const client = await f.connect();
+  const client = await f.connect(false);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((item) => item.name).sort(), ["cancel", "fetch", "hosts", "logs", "status", "submit"]);
   assert.deepEqual(tools.find((item) => item.name === "submit").inputSchema.required, ["request_id", "cmd"]);

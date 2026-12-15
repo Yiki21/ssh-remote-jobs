@@ -35,7 +35,7 @@ export function requireApproval({ approvalHash, location }) {
     if (error.code !== "ENOENT") throw error;
   }
   if (approved !== approvalHash)
-    throw new Error("Project configuration is not approved or has changed; no command was sent. Ask the user to review it and run `remote-jobs approve` in their terminal.");
+    throw new Error("Project configuration is not approved or has changed; no command was sent. Ask the user to review it and run `npx ssh-remote-jobs approve` in their terminal.");
 }
 
 export function projectEngine({ root, config, configText }) {
